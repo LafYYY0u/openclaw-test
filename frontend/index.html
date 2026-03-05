@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 热点 - 每日 AI 资讯聚合</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        [x-cloak] { display: none !important; }
+        .card-hover:hover { transform: translateY(-2px); }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen" x-data="newsApp()" x-init="init()">
+    <!-- Header -->
+    <header class="bg-white shadow-sm sticky top-0 z-50">
+        <div class="max-w-6xl mx-auto px-4 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center">
+                        <i class="fas fa-robot text-white text-xl"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold text-gray-900">AI 热点</h1>
+                        <p class="text-xs text-gray-500">每日 AI 资讯聚合</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <span class="text-sm text-gray-500" x-text="`共 ${stats.total} 篇文章`"></span>
+                    <button 
+                        @click="toggleTranslate()" 
+                        :class="translateEnabled ? 'bg-green-600 hover:bg-green-700' : 'bg-purple-600 hover:bg-purple-700'"
+                        class="px-4 py-2 text-white rounded-lg transition flex items-center gap-2"
+                    >
+                        <i class="fas fa-language"></i>
+                        <span x-text="translateEnabled ? '原文' : '转译中文'"></span>
+                    </button>
+                    <button @click="fetchNew()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition flex items-center gap-2">
+                        <i class="fas fa-sync-alt" :class="{'fa-spin': loading}"></i>
+                        更新
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Search & Filter -->
+    <div class="max-w-6xl mx-auto px-4 py-6">
+        <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
+            <div class="flex flex-wrap gap-4">
+                <!-- Search -->
+                <div class="flex-1 min-w-[300px]">
+                    <div class="relative">
+                        <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                        <input 
+                            type="text" 
+                            x-model="filters.q" 
+                            @keyup.enter="search()"
+                            placeholder="搜索文章标题、内容..." 
+                            class="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                        >
+                    </div>
+                </div>
+                
+                <!-- Source Filter -->
+                <select x-model="filters.source" @change="search()" class="px-4 py-2 border rounded-lg">
+                    <option value="">全部来源</option>
+                    <template x-for="s in sources" :key="s.source">
+                        <option :value="s.source" x-text="`${s.name} (${s.count})`"></option>
+                    </template>
+                </select>
+                
+                <!-- Category Filter -->
+                <select x-model="filters.category" @change="search()" class="px-4 py-2 border rounded-lg">
+                    <option value="">全部分类</option>
+                    <template x-for="c in categories" :key="c.name">
+                        <option :value="c.name" x-text="`${c.name} (${c.count})`"></option>
+                    </template>
+                </select>
+                
+                <!-- Sort -->
+                <select x-model="filters.sort_by" @change="search()" class="px-4 py-2 border rounded-lg">
+                    <option value="hot_score">🔥 热度排序</option>
+                    <option value="published_at">📅 最新发布</option>
+                    <option value="stars">⭐ 最多点赞</option>
+                    <option value="comments_count">💬 最多评论</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Stats Cards -->
+        <div class="grid grid-cols-3 gap-4 mb-6">
+            <div class="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl p-4 text-white">
+                <div class="text-2xl font-bold" x-text="stats.today"></div>
+                <div class="text-sm opacity-80">今日文章</div>
+            </div>
+            <div class="bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl p-4 text-white">
+                <div class="text-2xl font-bold" x-text="stats.yesterday"></div>
+                <div class="text-sm opacity-80">昨日文章</div>
+            </div>
+            <div class="bg-gradient-to-br from-orange-500 to-orange-600 rounded-xl p-4 text-white">
+                <div class="text-2xl font-bold" x-text="stats.total"></div>
+                <div class="text-sm opacity-80">累计文章</div>
+            </div>
+        </div>
+
+        <!-- Articles List -->
+        <div class="space-y-4">
+            <template x-for="article in articles" :key="article.id">
+                <article class="bg-white rounded-xl shadow-sm p-5 card-hover transition duration-200">
+                    <div class="flex gap-4">
+                        <!-- Hot Score -->
+                        <div class="flex flex-col items-center min-w-[60px]">
+                            <div class="text-2xl font-bold text-orange-500" x-text="Math.round(article.hot_score)"></div>
+                            <div class="text-xs text-gray-400">热度</div>
+                        </div>
+                        
+                        <!-- Content -->
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-start gap-2 mb-2">
+                                <span class="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs rounded-full" x-text="article.category || 'AI'"></span>
+                                <span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded-full" x-text="article.source_name || article.source"></span>
+                                <span x-show="translateEnabled && !article.translatedTitle" class="px-2 py-0.5 bg-yellow-100 text-yellow-700 text-xs rounded-full flex items-center gap-1">
+                                    <i class="fas fa-spinner fa-spin"></i>
+                                    翻译中
+                                </span>
+                                <span x-show="translateEnabled && article.translatedTitle" class="px-2 py-0.5 bg-green-100 text-green-700 text-xs rounded-full flex items-center gap-1">
+                                    <i class="fas fa-check"></i>
+                                    已翻译
+                                </span>
+                            </div>
+                            
+                            <h3 class="text-lg font-semibold text-gray-900 mb-2 line-clamp-2">
+                                <a :href="article.url" target="_blank" class="hover:text-blue-600 transition" x-text="getArticleTitle(article)"></a>
+                            </h3>
+                            
+                            <p class="text-gray-600 text-sm mb-3 line-clamp-2" x-text="getArticleSummary(article) || ''" x-show="getArticleSummary(article)"></p>
+                            
+                            <div class="flex items-center gap-4 text-sm text-gray-500">
+                                <span><i class="fas fa-calendar-alt mr-1"></i><span x-text="formatDate(article.published_at)"></span></span>
+                                <span><i class="fas fa-star mr-1"></i><span x-text="article.stars || 0"></span></span>
+                                <span><i class="fas fa-comment mr-1"></i><span x-text="article.comments_count || 0"></span></span>
+                                <span><i class="fas fa-eye mr-1"></i><span x-text="article.views || 0"></span></span>
+                            </div>
+                        </div>
+                        
+                        <!-- Actions -->
+                        <div class="flex flex-col gap-2">
+                            <a :href="article.url" target="_blank" class="w-10 h-10 flex items-center justify-center bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition">
+                                <i class="fas fa-external-link-alt"></i>
+                            </a>
+                        </div>
+                    </div>
+                </article>
+            </template>
+        </div>
+
+        <!-- Loading -->
+        <div x-show="loading" class="text-center py-8">
+            <i class="fas fa-circle-notch fa-spin text-3xl text-blue-600"></i>
+            <p class="mt-2 text-gray-500">加载中...</p>
+        </div>
+
+        <!-- Empty State -->
+        <div x-show="!loading && articles.length === 0" class="text-center py-12">
+            <i class="fas fa-inbox text-5xl text-gray-300 mb-4"></i>
+            <p class="text-gray-500">暂无文章，点击右上角更新</p>
+        </div>
+
+        <!-- Pagination -->
+        <div x-show="pagination.pages > 1" class="flex justify-center gap-2 mt-6">
+            <button 
+                @click="changePage(pagination.page - 1)" 
+                :disabled="pagination.page <= 1"
+                class="px-4 py-2 border rounded-lg disabled:opacity-50 hover:bg-gray-50"
+            >
+                <i class="fas fa-chevron-left"></i>
+            </button>
+            <span class="px-4 py-2" x-text="`${pagination.page} / ${pagination.pages}`"></span>
+            <button 
+                @click="changePage(pagination.page + 1)" 
+                :disabled="pagination.page >= pagination.pages"
+                class="px-4 py-2 border rounded-lg disabled:opacity-50 hover:bg-gray-50"
+            >
+                <i class="fas fa-chevron-right"></i>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        function newsApp() {
+            return {
+                articles: [],
+                sources: [],
+                categories: [],
+                stats: { total: 0, today: 0, yesterday: 0 },
+                loading: false,
+                translateEnabled: false,
+                translatedArticles: [],
+                filters: {
+                    q: '',
+                    source: '',
+                    category: '',
+                    sort_by: 'hot_score',
+                    page: 1
+                },
+                pagination: { page: 1, pages: 1, total: 0 },
+                
+                async init() {
+                    await Promise.all([
+                        this.loadStats(),
+                        this.loadSources(),
+                        this.loadCategories(),
+                        this.search()
+                    ]);
+                },
+                
+                async search() {
+                    this.loading = true;
+                    try {
+                        const params = new URLSearchParams({
+                            page: this.filters.page,
+                            sort_by: this.filters.sort_by,
+                            ...(this.filters.q && { q: this.filters.q }),
+                            ...(this.filters.source && { source: this.filters.source }),
+                            ...(this.filters.category && { category: this.filters.category })
+                        });
+                        
+                        const res = await fetch(`/api/articles?${params}`);
+                        const data = await res.json();
+                        this.articles = data.items;
+                        this.pagination = { page: data.page, pages: data.pages, total: data.total };
+                    } catch (e) {
+                        console.error('Search error:', e);
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                
+                async loadStats() {
+                    try {
+                        const res = await fetch('/api/stats');
+                        this.stats = await res.json();
+                    } catch (e) {}
+                },
+                
+                async loadSources() {
+                    try {
+                        const res = await fetch('/api/sources');
+                        this.sources = await res.json();
+                    } catch (e) {}
+                },
+                
+                async loadCategories() {
+                    try {
+                        const res = await fetch('/api/categories');
+                        this.categories = await res.json();
+                    } catch (e) {}
+                },
+                
+                async fetchNew() {
+                    this.loading = true;
+                    try {
+                        await fetch('/api/fetch', { method: 'POST' });
+                        await this.init();
+                    } catch (e) {
+                        alert('更新失败，请稍后重试');
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                
+                changePage(page) {
+                    this.filters.page = page;
+                    this.search();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                },
+                
+                formatDate(dateStr) {
+                    if (!dateStr) return '';
+                    const date = new Date(dateStr);
+                    const now = new Date();
+                    const diff = (now - date) / 1000 / 60; // minutes
+                    
+                    if (diff < 60) return `${Math.floor(diff)}分钟前`;
+                    if (diff < 1440) return `${Math.floor(diff / 60)}小时前`;
+                    return date.toLocaleDateString('zh-CN');
+                },
+                
+                toggleTranslate() {
+                    this.translateEnabled = !this.translateEnabled;
+                    if (this.translateEnabled) {
+                        this.translateAllArticles();
+                    } else {
+                        this.search(); // 重新加载原文
+                    }
+                },
+                
+                async translateAllArticles() {
+                    this.loading = true;
+                    try {
+                        // 使用 Google Translate API 或模拟翻译
+                        this.articles = await Promise.all(this.articles.map(async (article) => {
+                            if (!article.translatedTitle) {
+                                article.translatedTitle = await this.translateText(article.title);
+                            }
+                            if (article.summary && !article.translatedSummary) {
+                                article.translatedSummary = await this.translateText(article.summary);
+                            }
+                            return article;
+                        }));
+                    } catch (e) {
+                        console.error('翻译失败:', e);
+                        alert('翻译服务暂时不可用，请稍后重试');
+                        this.translateEnabled = false;
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                
+                async translateText(text) {
+                    if (!text || this.isChinese(text)) return text;
+                    
+                    try {
+                        // 使用免费的翻译 API
+                        const response = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|zh`);
+                        const data = await response.json();
+                        if (data.responseStatus === 200) {
+                            return data.responseData.translatedText;
+                        }
+                    } catch (e) {
+                        console.error('翻译请求失败:', e);
+                    }
+                    return text + ' [翻译失败]';
+                },
+                
+                isChinese(text) {
+                    return /[\u4e00-\u9fa5]/.test(text);
+                },
+                
+                getArticleTitle(article) {
+                    return this.translateEnabled && article.translatedTitle ? article.translatedTitle : article.title;
+                },
+                
+                getArticleSummary(article) {
+                    return this.translateEnabled && article.translatedSummary ? article.translatedSummary : article.summary;
+                }
+            }
+        }
+    </script>
+</body>
+</html>

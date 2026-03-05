@@ -1,0 +1,65 @@
+version: '3.8'
+
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - ai-hotnews
+    restart: unless-stopped
+    networks:
+      - ai-hotnews-network
+
+  ai-hotnews:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./database:/app/database
+      - ./frontend:/app/frontend
+    environment:
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+    networks:
+      - ai-hotnews-network
+    
+  scheduler:
+    build: .
+    command: python -c "
+import asyncio
+import sys
+sys.path.append('..')
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+from scraper.fetcher import NewsFetcher
+
+async def fetch_job():
+    print('Running scheduled fetch...')
+    fetcher = NewsFetcher()
+    articles = await fetcher.fetch_all()
+    if articles:
+        fetcher.save_to_db(articles)
+
+scheduler = AsyncIOScheduler()
+scheduler.add_job(fetch_job, CronTrigger(hour=7, minute=0))
+scheduler.start()
+
+print('Scheduler started. Will run at 7:00 AM daily.')
+asyncio.get_event_loop().run_forever()
+"
+    volumes:
+      - ./database:/app/database
+      - ./scraper:/app/scraper
+      - ./backend:/app/backend
+    restart: unless-stopped
+    depends_on:
+      - ai-hotnews
+    networks:
+      - ai-hotnews-network
+
+networks:
+  ai-hotnews-network:
+    driver: bridge
